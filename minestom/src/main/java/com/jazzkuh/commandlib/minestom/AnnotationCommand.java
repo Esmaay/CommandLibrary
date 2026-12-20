@@ -93,10 +93,11 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
         setCommandField("names", names.toArray(new String[0]));
 
         for (AnnotationSubCommand sub : this.subCommands) {
-            for (String label : sub.visibleLabels()) this.addSyntaxes(sub, literals(List.of(AnnotationCommandParser.tokens(label))), false);
-            for (String label : sub.getHiddenAliases()) this.addSyntaxes(sub, literals(List.of(AnnotationCommandParser.tokens(label))), true);
+            for (String label : sub.visibleLabels()) this.addSyntaxes(sub, AnnotationCommandParser.tokens(label), false);
+            for (String label : sub.getHiddenAliases()) this.addSyntaxes(sub, AnnotationCommandParser.tokens(label), true);
         }
         for (List<String> prefix : AnnotationCommandParser.hiddenPrefixes(this.subCommands)) {
+            if (prefix.stream().anyMatch(AnnotationCommandParser::isArgument)) continue;
             Argument<?>[] literals = literals(prefix).toArray(new Argument<?>[0]);
             if (this.getSyntaxes().stream().noneMatch(syntax -> Arrays.equals(syntax.getArguments(), literals))) {
                 this.addConditionalSyntax((sender, input) -> input != null, (sender, context) -> this.formatUsage(sender), literals);
@@ -104,7 +105,7 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
         }
         this.mainCommands.stream()
                 .sorted(Comparator.comparing(main -> !firstArgumentNative(main)))
-                .forEach(main -> this.addSyntaxes(main, List.of(), false));
+                .forEach(main -> this.addSyntaxes(main, new String[0], false));
 
         AnnotationSubCommand bareMain = this.mainCommands.stream().filter(main -> lastRequired(main) == 0).findFirst().orElse(null);
         setDefaultExecutor((sender, context) -> {
@@ -118,17 +119,29 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
         if (allMainCommandsHavePermissions) setCondition((sender, input) -> this.anyPermitted(sender));
     }
 
-    private void addSyntaxes(AnnotationSubCommand sub, List<Argument<?>> prefix, boolean hidden) {
+    private void addSyntaxes(AnnotationSubCommand sub, String[] path, boolean hidden) {
         Method method = sub.getMethod();
         Parameter[] parameters = method.getParameters();
         List<Integer> positional = CommandParameters.positional(method);
         int typed = typedCount(method);
         int lastRequired = lastRequired(sub);
         Argument<?>[] arguments = new Argument<?>[parameters.length];
-        List<Argument<?>> syntax = new ArrayList<>(prefix);
+        List<Argument<?>> syntax = new ArrayList<>();
         CommandCondition condition = (sender, input) -> (!hidden || input != null) && this.permitted(sender, sub);
+        int inPath = 0;
 
-        for (int k = 0; k <= typed; k++) {
+        for (String token : path) {
+            if (!AnnotationCommandParser.isArgument(token)) {
+                syntax.add(ArgumentType.Literal(token));
+                continue;
+            }
+
+            int index = positional.get(inPath++);
+            arguments[index] = this.argument(parameters[index], previous(parameters, arguments));
+            syntax.add(arguments[index]);
+        }
+
+        for (int k = inPath; k <= typed; k++) {
             if (k >= lastRequired && !syntax.isEmpty()) {
                 Argument<?>[] present = arguments.clone();
                 int count = k;
@@ -145,7 +158,7 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
 
         ArgumentStringArray tail = ArgumentType.StringArray("arguments");
         List<Integer> slots = positional.subList(typed, positional.size());
-        int before = prefix.size() + typed + 1;
+        int before = path.length - inPath + typed + 1;
         Map<String, Argument<?>> previous = previous(parameters, arguments);
         tail.setSuggestionCallback((sender, context, suggestion) -> {
             String input = afterWords(suggestion.getInput().replace("\u0000", ""), before);

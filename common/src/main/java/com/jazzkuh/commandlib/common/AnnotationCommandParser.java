@@ -180,6 +180,8 @@ public class AnnotationCommandParser {
         if (method.isAnnotationPresent(Description.class)) description = method.getAnnotation(Description.class).value();
         if (method.isAnnotationPresent(Permission.class)) permission = method.getAnnotation(Permission.class).value();
 
+        List<Integer> inPath = main || name == null ? List.of() : pathParameters(name, aliases, hiddenAliases, method);
+
         if (method.isAnnotationPresent(Usage.class)) {
             usage = method.getAnnotation(Usage.class).value();
         } else {
@@ -187,7 +189,7 @@ public class AnnotationCommandParser {
             Parameter[] parameters = method.getParameters();
 
             for (int i = 1; i < parameters.length; i++) {
-                parts.add(CommandParameters.usage(parameters[i]));
+                if (!inPath.contains(i)) parts.add(CommandParameters.usage(parameters[i]));
             }
 
             usage = String.join(" ", parts);
@@ -195,6 +197,64 @@ public class AnnotationCommandParser {
 
         usage = !usage.isEmpty() ? " " + usage : "";
         return new AnnotationSubCommand(name, usage, aliases, hiddenAliases, description, permission, method, main);
+    }
+
+    /**
+     * @return whether a word of a subcommand path stands for an argument, such as {@code <name>} in
+     * {@code group <name> on}
+     */
+    public static boolean isArgument(String token) {
+        return token.length() > 2 && token.startsWith("<") && token.endsWith(">");
+    }
+
+    /**
+     * @return how many arguments a subcommand path holds. They take the method's first positional parameters, in
+     * order.
+     */
+    public static int pathArguments(String label) {
+        return (int) Arrays.stream(tokens(label)).filter(AnnotationCommandParser::isArgument).count();
+    }
+
+    /**
+     * @return the indexes of the parameters the arguments in a subcommand's path take, after checking that its
+     * name and every alias hold the same number of them, none first, and that each takes a required parameter
+     * of one word
+     */
+    private static List<Integer> pathParameters(String name, List<String> aliases, List<String> hiddenAliases, Method method) {
+        String where = method.getDeclaringClass().getSimpleName() + "#" + method.getName();
+        int count = pathArguments(name);
+        List<String> labels = new ArrayList<>(List.of(name));
+
+        labels.addAll(aliases);
+        labels.addAll(hiddenAliases);
+
+        for (String label : labels) {
+            if (isArgument(tokens(label)[0])) {
+                throw new IllegalArgumentException(where + " starts its path '" + label + "' with an argument, so it needs a word before it");
+            }
+
+            if (pathArguments(label) != count) {
+                throw new IllegalArgumentException(where + " has paths with a different number of arguments: '" + name + "' and '" + label + "'");
+            }
+        }
+
+        List<Integer> positional = CommandParameters.positional(method);
+
+        if (positional.size() < count) {
+            throw new IllegalArgumentException(where + " has " + count + " arguments in its path '" + name + "' but only " + positional.size() + " parameters for them");
+        }
+
+        List<Integer> taken = positional.subList(0, count);
+
+        for (int index : taken) {
+            Parameter parameter = method.getParameters()[index];
+
+            if (CommandParameters.optional(parameter) || CommandParameters.isGreedy(parameter)) {
+                throw new IllegalArgumentException(where + " parameter " + parameter.getName() + " is in the path '" + name + "', so it must be required and one word");
+            }
+        }
+
+        return taken;
     }
 
     private static List<String> split(String value) {

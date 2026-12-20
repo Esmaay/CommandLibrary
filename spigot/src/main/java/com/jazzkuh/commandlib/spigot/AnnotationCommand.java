@@ -113,17 +113,17 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
         }
 
         AnnotationSubCommand match = null;
-        int matchLength = 0;
+        String[] matchName = new String[0];
         for (AnnotationSubCommand subCommand : subCommands) {
-            int length = matchLength(subCommand, args);
-            if (length > matchLength) {
+            String[] name = longestMatch(subCommand, args);
+            if (name.length > matchName.length) {
                 match = subCommand;
-                matchLength = length;
+                matchName = name;
             }
         }
 
         if (match != null) {
-            String[] effectiveArgs = matchLength > 1 ? collapse(args, matchLength, match.getName()) : args;
+            String[] effectiveArgs = matchName.length > 1 ? collapse(args, matchName, matchName.length, match.getName()) : args;
             this.executeCommand(match, sender, effectiveArgs);
             return true;
         }
@@ -193,8 +193,10 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
             for (String label : subCommand.labels()) {
                 String[] name = AnnotationCommandParser.tokens(label);
 
-                if (name.length <= index && prefixMatches(args, name, name.length)) {
-                    String[] effectiveArgs = name.length > 1 ? collapse(args, name.length, subCommand.getName()) : args;
+                int reached = Math.min(name.length, index);
+                boolean inArguments = name.length <= index || AnnotationCommandParser.isArgument(name[index]);
+                if (inArguments && prefixMatches(args, name, reached)) {
+                    String[] effectiveArgs = reached > 1 || name.length > index ? collapse(args, name, reached, subCommand.getName()) : args;
                     AnnotationCommandExecutor<CommandSender> subCommandExecutor = new AnnotationCommandExecutor<>(subCommand, this.root.handlerOf(subCommand));
                     options.addAll(subCommandExecutor.complete(commandSender, effectiveArgs));
                 } else if (name.length > index && prefixMatches(args, name, index)
@@ -209,25 +211,31 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
     private static boolean prefixMatches(String[] args, String[] name, int count) {
         if (args.length < count || name.length < count) return false;
         for (int i = 0; i < count; i++) {
-            if (!name[i].equalsIgnoreCase(args[i])) return false;
+            if (!AnnotationCommandParser.isArgument(name[i]) && !name[i].equalsIgnoreCase(args[i])) return false;
         }
         return true;
     }
 
-    private static int matchLength(AnnotationSubCommand subCommand, String[] args) {
-        int length = 0;
+    private static String[] longestMatch(AnnotationSubCommand subCommand, String[] args) {
+        String[] longest = new String[0];
         for (String label : subCommand.labels()) {
             String[] name = AnnotationCommandParser.tokens(label);
-            if (name.length > length && name.length <= args.length && prefixMatches(args, name, name.length)) length = name.length;
+            if (name.length > longest.length && name.length <= args.length && prefixMatches(args, name, name.length)) longest = name;
         }
-        return length;
+        return longest;
     }
 
-    private static String[] collapse(String[] args, int count, String name) {
-        String[] collapsed = new String[args.length - count + 1];
-        collapsed[0] = name;
-        System.arraycopy(args, count, collapsed, 1, args.length - count);
-        return collapsed;
+    /**
+     * @return the subcommand's name, then what was typed for the arguments among the first {@code count} words
+     * of its path, then the words after them
+     */
+    private static String[] collapse(String[] args, String[] path, int count, String name) {
+        List<String> collapsed = new ArrayList<>(List.of(name));
+        for (int i = 0; i < count; i++) {
+            if (AnnotationCommandParser.isArgument(path[i])) collapsed.add(args[i]);
+        }
+        collapsed.addAll(List.of(args).subList(count, args.length));
+        return collapsed.toArray(new String[0]);
     }
 
     private static boolean startsWithIgnoreCase(String value, String prefix) {

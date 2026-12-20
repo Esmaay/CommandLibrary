@@ -82,37 +82,53 @@ public final class BrigadierTreeBuilder<S> {
                 .requires(source -> AnnotationCommandParser.anyPermitted(mains, subs, this.has(source)))
                 .executes(bareMain != null ? this.bare(this.run(command, bareMain, new String[0], 0, null), bareMain, usage) : usage)
                 .build();
-        sortedMains.forEach(main -> this.arguments(root, command, main, usage));
+        sortedMains.forEach(main -> this.arguments(root, command, main, usage, 0, new String[main.getMethod().getParameterCount()]));
 
         for (AnnotationSubCommand sub : subs) {
             labels(sub).forEach(label -> {
                 String[] tokens = tokens(label);
+                List<Integer> positional = CommandParameters.positional(sub.getMethod());
+                String[] names = new String[sub.getMethod().getParameterCount()];
+                int inPath = 0;
                 CommandNode<S> node = root;
                 for (int i = 0; i < tokens.length; i++) {
                     String[] prefix = Arrays.copyOf(tokens, i + 1);
-                    boolean runnable = i == tokens.length - 1 && lastRequired(sub) == 0;
-                    LiteralArgumentBuilder<S> literal = LiteralArgumentBuilder.<S>literal(tokens[i])
-                            .requires(source -> subs.stream().anyMatch(other -> this.permitted(source, other)
-                                    && labels(other).anyMatch(otherLabel -> startsWith(tokens(otherLabel), prefix))));
-                    node = child(node, literal, runnable ? this.run(command, sub, new String[0], 0, null) : usage, !runnable);
+                    Predicate<S> reachable = source -> subs.stream().anyMatch(other -> this.permitted(source, other)
+                            && labels(other).anyMatch(otherLabel -> startsWith(tokens(otherLabel), prefix)));
+                    ArgumentBuilder<S, ?> step = LiteralArgumentBuilder.<S>literal(tokens[i]).requires(reachable);
+                    if (AnnotationCommandParser.isArgument(tokens[i])) {
+                        int index = positional.get(inPath++);
+                        step = this.pathArgument(node, sub, sub.getMethod().getParameters()[index], tokens[i], names, index).requires(reachable);
+                    }
+                    boolean runnable = i == tokens.length - 1 && lastRequired(sub) <= inPath;
+                    node = child(node, step, runnable ? this.run(command, sub, names.clone(), inPath, null) : usage, !runnable);
                 }
-                this.arguments(node, command, sub, usage);
+                this.arguments(node, command, sub, usage, inPath, names);
             });
         }
         return root;
     }
 
-    private void arguments(CommandNode<S> parent, CommandRoot command, AnnotationSubCommand sub, Command<S> usage) {
+    private RequiredArgumentBuilder<S, ?> pathArgument(CommandNode<S> parent, AnnotationSubCommand sub, Parameter parameter, String token, String[] names, int index) {
+        ArgumentType<?> type = this.argumentType(parameter);
+        String name = this.uniqueName(parent, token.substring(1, token.length() - 1), type, sub);
+        RequiredArgumentBuilder<S, ?> argument = RequiredArgumentBuilder.argument(name, type);
+
+        names[index] = name;
+        if (!this.isNative(CommandParameters.type(parameter))) argument.suggests(this.suggestions(parameter));
+        return argument;
+    }
+
+    private void arguments(CommandNode<S> parent, CommandRoot command, AnnotationSubCommand sub, Command<S> usage, int from, String[] names) {
         Method method = sub.getMethod();
         Parameter[] parameters = method.getParameters();
         List<Integer> positional = CommandParameters.positional(method);
         int typed = typedCount(method);
         int lastRequired = lastRequired(sub);
         boolean main = sub.isMain();
-        String[] names = new String[parameters.length];
 
         CommandNode<S> node = parent;
-        for (int k = 0; k < typed; k++) {
+        for (int k = from; k < typed; k++) {
             Parameter parameter = parameters[positional.get(k)];
             ArgumentType<?> type = this.argumentType(parameter);
             String name = this.uniqueName(node, parameter.getName(), type, sub);
