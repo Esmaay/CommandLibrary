@@ -38,17 +38,17 @@ public class BungeeCommandLoader {
     }
 
     /**
-     * Registers every root command declared on the handler, which may be any object: one whose class has a
+     * Registers every root command declared on the handlers, each of which may be any object: one whose class has a
      * {@code @Command} with {@code @Main} and {@code @Subcommand} methods, one whose methods each have a
-     * {@code @Command} with their whole path, or both. Hidden aliases run like any alias, but BungeeCord offers
+     * {@code @Command} with their whole path, or both. Handlers that name the same root share it. Hidden aliases run like any alias, but BungeeCord offers
      * no way to keep them out of a player's command list.
      *
      * @return the commands made, to unregister them later
      */
-    public static List<AnnotationCommand> register(Plugin plugin, Object handler) {
+    public static List<AnnotationCommand> register(Plugin plugin, Object... handlers) {
         List<AnnotationCommand> commands = new ArrayList<>();
 
-        for (CommandRoot root : CommandRoot.of(handler)) {
+        for (CommandRoot root : CommandRoot.of(List.of(handlers))) {
             AnnotationCommand command = new AnnotationCommand(root);
 
             command.register(plugin);

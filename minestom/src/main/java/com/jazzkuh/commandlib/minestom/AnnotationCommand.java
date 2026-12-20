@@ -48,6 +48,7 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
     protected final List<AnnotationSubCommand> mainCommands = new ArrayList<>();
     protected final List<AnnotationSubCommand> subCommands = new ArrayList<>();
     protected Object handler = this;
+    protected CommandRoot root;
     private Command hidden;
 
     public AnnotationCommand(String commandName) {
@@ -78,6 +79,7 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
     }
 
     private void init(CommandRoot root) {
+        this.root = root;
         this.mainCommands.addAll(root.mainCommands());
         this.subCommands.addAll(root.subCommands());
         String ambiguity = AnnotationCommandParser.ambiguityWarning(this.commandName, this.mainCommands, this.subCommands, MinestomCommandLoader.isDebug());
@@ -274,7 +276,7 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
             List<CommandInput.Token> words = tail == null ? List.of() : CommandInput.parse(String.join(" ", context.get(tail)));
             CommandInput.resolve(method, remaining, words, resolved);
 
-            Object result = new AnnotationCommandExecutor<>(sub, this.handler).invokeForResult(resolved);
+            Object result = new AnnotationCommandExecutor<>(sub, this.root.handlerOf(sub)).invokeForResult(resolved);
             CommandResponses.deliver(result, sender::sendMessage, (exception, message) -> sendError(sender, exception, message));
         } catch (CommandException commandException) {
             String message = CommandErrors.message(commandException);

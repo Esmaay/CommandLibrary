@@ -58,6 +58,13 @@ public class AnnotationCommandTest {
         }
     }
 
+    public static class PartyInvite {
+        @Command("party invite")
+        public void invite(CommandSender sender, String name) {
+            last = List.of("invite", name);
+        }
+    }
+
     record Sender(String name, Set<String> permissions, List<String> out) implements CommandSender {
         Sender(String name, String... permissions) {
             this(name, Set.of(permissions), new ArrayList<>());
@@ -166,5 +173,17 @@ public class AnnotationCommandTest {
         assertEquals(List.of("kick"), list(this.party.onTabComplete(new Sender("alice", "party.admin"), new String[]{"k"})));
         assertEquals(List.of("team"), list(this.party.onTabComplete(sender, new String[]{"join", "red", "t"})));
         assertEquals(List.of("blue team", "red team"), list(this.party.onTabComplete(sender, new String[]{"join", ""})));
+    }
+
+    @Test
+    public void runsEveryHandlerOfASharedRoot() {
+        Sender sender = new Sender("bob");
+        AnnotationCommand shared = new AnnotationCommand(CommandRoot.of(List.of(new PartyCommand(), new PartyInvite())).getFirst());
+
+        shared.execute(sender, new String[]{"invite", "alex"});
+        assertEquals(List.of("invite", "alex"), last);
+
+        shared.execute(sender, new String[]{"size", "2"});
+        assertEquals(List.of("size", 2), last);
     }
 }

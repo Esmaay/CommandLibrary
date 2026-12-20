@@ -37,6 +37,7 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
     protected final List<AnnotationSubCommand> subCommands = new ArrayList<>();
     protected final List<String> rootAliases = new ArrayList<>();
     protected Object handler = this;
+    protected CommandRoot root;
 
     public AnnotationCommand(String commandName) {
         super(commandName);
@@ -71,6 +72,7 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
     }
 
     private void init(CommandRoot root) {
+        this.root = root;
         this.mainCommands.addAll(root.mainCommands());
         this.subCommands.addAll(root.subCommands());
         this.rootAliases.addAll(root.rootAliases());
@@ -152,7 +154,7 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
             return;
         }
 
-        AnnotationCommandExecutor<CommandSender> commandExecutor = new AnnotationCommandExecutor<>(subCommand, this.handler);
+        AnnotationCommandExecutor<CommandSender> commandExecutor = new AnnotationCommandExecutor<>(subCommand, this.root.handlerOf(subCommand));
         AnnotationCommandSender<CommandSender> commandSender = new AnnotationCommandSender<>(sender);
 
         try {
@@ -177,7 +179,7 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
 
         for (AnnotationSubCommand mainCommand : this.mainCommands) {
             if (mainCommand.getPermission() == null || SpigotCommandLoader.hasPermission(sender, mainCommand.getPermission())) {
-                AnnotationCommandExecutor<CommandSender> mainCommandExecutor = new AnnotationCommandExecutor<>(mainCommand, this.handler);
+                AnnotationCommandExecutor<CommandSender> mainCommandExecutor = new AnnotationCommandExecutor<>(mainCommand, this.root.handlerOf(mainCommand));
                 options.addAll(mainCommandExecutor.complete(commandSender, args));
             }
         }
@@ -193,7 +195,7 @@ public class AnnotationCommand extends Command implements AnnotationCommandImpl 
 
                 if (name.length <= index && prefixMatches(args, name, name.length)) {
                     String[] effectiveArgs = name.length > 1 ? collapse(args, name.length, subCommand.getName()) : args;
-                    AnnotationCommandExecutor<CommandSender> subCommandExecutor = new AnnotationCommandExecutor<>(subCommand, this.handler);
+                    AnnotationCommandExecutor<CommandSender> subCommandExecutor = new AnnotationCommandExecutor<>(subCommand, this.root.handlerOf(subCommand));
                     options.addAll(subCommandExecutor.complete(commandSender, effectiveArgs));
                 } else if (name.length > index && prefixMatches(args, name, index)
                         && startsWithIgnoreCase(name[index], partial) && subCommand.visibleLabels().contains(label)) {

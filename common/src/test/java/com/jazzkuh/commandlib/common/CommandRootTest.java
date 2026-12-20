@@ -51,6 +51,25 @@ public class CommandRootTest {
         }
     }
 
+    @Command("party")
+    public static class PartyInvites {
+
+        @Subcommand("invite")
+        public void invite(String sender, String name) {
+        }
+    }
+
+    public static class PartyKicks {
+
+        @Command("party kick")
+        public void kick(String sender, String name) {
+        }
+
+        @Command(value = "leave", aliases = {"quit"})
+        public void leave(String sender) {
+        }
+    }
+
     public static class Broken {
 
         @Main
@@ -165,5 +184,21 @@ public class CommandRootTest {
         assertNotNull(AnnotationCommandParser.ambiguityWarning("teleport", teleport.mainCommands(), teleport.subCommands(), true));
         assertEquals("Ambiguous command /mode: the subcommands night take precedence over the @Main argument <mode>, so a value spelled exactly like one of them can never reach @Main.",
                 AnnotationCommandParser.ambiguityWarning("mode", mode.mainCommands(), mode.subCommands(), false));
+    }
+
+    @Test
+    public void handlersShareARootOfTheSameName() {
+        PartyInvites invites = new PartyInvites();
+        PartyKicks kicks = new PartyKicks();
+        List<CommandRoot> roots = CommandRoot.of(List.of(invites, kicks));
+
+        assertEquals(List.of("party", "leave", "quit"), roots.stream().map(CommandRoot::name).toList());
+
+        CommandRoot party = roots.getFirst();
+
+        assertEquals(List.of("invite", "kick"), party.subCommands().stream().map(AnnotationSubCommand::getName).toList());
+        assertEquals(List.of(invites, kicks), party.handlers());
+        assertSame(invites, party.handlerOf(party.subCommands().get(0)));
+        assertSame(kicks, party.handlerOf(party.subCommands().get(1)));
     }
 }

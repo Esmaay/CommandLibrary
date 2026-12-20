@@ -7,22 +7,45 @@ import com.jazzkuh.commandlib.common.annotations.Subcommand;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 /**
- * One root command and the methods that run it, all declared on {@code handler}. A handler can be any object:
- * its class may name one root with {@link Command} and hold its {@link Main} and {@link Subcommand} methods,
- * and its methods may each name the whole path they run under with their own {@link Command}, which lets one
- * class hold several root commands.
+ * One root command and the methods that run it, declared on one or more {@code handlers}. A handler can be any
+ * object: its class may name one root with {@link Command} and hold its {@link Main} and {@link Subcommand}
+ * methods, and its methods may each name the whole path they run under with their own {@link Command}, which
+ * lets one class hold several root commands. Handlers registered together that name the same root share it.
  */
-public record CommandRoot(String name, List<String> aliases, Object handler, List<AnnotationSubCommand> mainCommands, List<AnnotationSubCommand> subCommands) {
+public record CommandRoot(String name, List<String> aliases, List<Object> handlers, List<AnnotationSubCommand> mainCommands, List<AnnotationSubCommand> subCommands) {
     public CommandRoot {
         aliases = List.copyOf(aliases);
+        handlers = List.copyOf(handlers);
         mainCommands = List.copyOf(mainCommands);
         subCommands = List.copyOf(subCommands);
+    }
+
+    public CommandRoot(String name, List<String> aliases, Object handler, List<AnnotationSubCommand> mainCommands, List<AnnotationSubCommand> subCommands) {
+        this(name, aliases, List.of(handler), mainCommands, subCommands);
+    }
+
+    /**
+     * @return the first handler of this root
+     */
+    public Object handler() {
+        return this.handlers.getFirst();
+    }
+
+    /**
+     * @return the handler whose class declares the command's method, so a root shared by several handlers runs
+     * each method on its own object
+     */
+    public Object handlerOf(AnnotationSubCommand command) {
+        Class<?> owner = command.getMethod().getDeclaringClass();
+
+        return this.handlers.stream().filter(owner::isInstance).findFirst().orElse(this.handler());
     }
 
     /**
@@ -30,6 +53,36 @@ public record CommandRoot(String name, List<String> aliases, Object handler, Lis
      */
     public static List<CommandRoot> of(Object handler) {
         return CommandRoot.parse(handler, null);
+    }
+
+    /**
+     * @return every root command declared on the handlers, in the order they first appear. Roots of the same name
+     * on several handlers become one root, with the aliases, main commands and subcommands of all of them.
+     */
+    public static List<CommandRoot> of(Collection<?> handlers) {
+        Map<String, CommandRoot> roots = new LinkedHashMap<>();
+
+        for (Object handler : handlers) {
+            for (CommandRoot root : CommandRoot.of(handler)) {
+                roots.merge(root.name().toLowerCase(Locale.ROOT), root, CommandRoot::with);
+            }
+        }
+
+        return new ArrayList<>(roots.values());
+    }
+
+    private CommandRoot with(CommandRoot other) {
+        return new CommandRoot(this.name, CommandRoot.concat(this.aliases, other.aliases).stream().distinct().toList(),
+                CommandRoot.concat(this.handlers, other.handlers), CommandRoot.concat(this.mainCommands, other.mainCommands),
+                CommandRoot.concat(this.subCommands, other.subCommands));
+    }
+
+    private static <T> List<T> concat(List<T> first, List<T> second) {
+        List<T> joined = new ArrayList<>(first);
+
+        joined.addAll(second);
+
+        return joined;
     }
 
     /**
